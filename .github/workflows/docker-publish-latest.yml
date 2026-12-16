@@ -1,0 +1,19 @@
+name: Docker Publish Latest
+
+on:
+  push:
+    tags:
+    - '*'
+
+permissions:
+  packages: write
+  contents: read
+
+jobs:
+  call-reusable-workflow:
+    uses: JourneyDocker/github-workflows/.github/workflows/docker-publish.yml@main
+    with:
+      tag: latest
+      platforms: linux/amd64
+      registry: github
+    secrets: inherit

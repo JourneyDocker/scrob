@@ -1,0 +1,20 @@
+name: Docker Publish Main
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  packages: write
+  contents: read
+
+jobs:
+  call-reusable-workflow:
+    uses: JourneyDocker/github-workflows/.github/workflows/docker-publish.yml@main
+    with:
+      tag: main
+      platforms: linux/amd64
+      registry: github
+    secrets: inherit
