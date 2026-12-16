@@ -608,7 +608,12 @@ const discoverBackdropUrl = discoverPick?.backdrop_path
           loadSection('/api/proxy/media/trending/shows', 'grid-trending-shows', mediaCardHtml, 12);
         }
         if (hasUser) {
-          loadSection('/api/proxy/media/airing-today/collected', 'grid-airing-today', episodeCardHtml, 12);
+          // Send the visitor's real timezone so Airing Today buckets and
+          // date-only air dates match episode pages and the calendar.
+          const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+          const airingUrl = '/api/proxy/media/airing-today/collected'
+            + (userTimezone ? `?timezone=${encodeURIComponent(userTimezone)}` : '');
+          loadSection(airingUrl, 'grid-airing-today', episodeCardHtml, 12);
         } else {
           // No personal collection to filter by when logged out - show a
           // small generic sample of what's airing today instead.

@@ -46,6 +46,7 @@ if (!episode && !error) {
 
 const show = episode?.show;
 const season = episode?.season;
+const viewerTz = getViewerTimeZone(Astro.cookies);
 const thumbnail = episode?.image_url || show?.poster_path || null;
 // #150: spoiler-prone parts are marked until the episode is watched.
 const seen = !!episode?.watched;
@@ -164,7 +165,7 @@ const seen = !!episode?.watched;
             <div class="flex flex-wrap items-center gap-4 text-zinc-300 text-sm mb-8 bg-zinc-900/40 p-3 rounded-xl border border-zinc-800/50 backdrop-blur-sm inline-flex">
               {episode.air_date && (
                 <span class="font-bold">
-                  {formatDate(episode.air_date, { year: "numeric", month: "long", day: "numeric" })}
+                  {formatDate(episode.air_date, { year: "numeric", month: "long", day: "numeric", timeZone: viewerTz })}
                 </span>
               )}
               {episode.runtime && (
@@ -211,7 +212,7 @@ const seen = !!episode?.watched;
               </div>
             ))}
 
-            {user && !episode.unmatched && <WatchStats plays={episode.play_count} watchTimeMinutes={episode.watch_time_minutes} lastWatchedAt={episode.last_watched_at} timeZone={getViewerTimeZone(Astro.cookies)} />}
+            {user && !episode.unmatched && <WatchStats plays={episode.play_count} watchTimeMinutes={episode.watch_time_minutes} lastWatchedAt={episode.last_watched_at} timeZone={viewerTz} />}
 
             {user && !episode.unmatched && (
               <ManualScrobble

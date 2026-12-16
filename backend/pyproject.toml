@@ -42,4 +42,5 @@ dependencies = [
     "xmltodict>=1.0.4",
     "pyotp>=2.9.0",
     "slowapi>=0.1.9",
+    "tzdata>=2026.6 ; sys_platform == 'win32'",
 ]

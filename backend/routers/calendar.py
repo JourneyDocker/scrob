@@ -17,7 +17,7 @@ exists and warms it in the background otherwise.
 """
 
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, Query
@@ -53,6 +53,55 @@ CALENDAR_LOOKBACK_DAYS = 7
 FETCH_CONCURRENCY = 8
 
 _computing: set[int] = set()
+
+
+def _zone_or_default(tz_name: str | None = None) -> ZoneInfo:
+    """Resolve an IANA zone name, falling back to the configured server TZ then
+    UTC. ZoneInfo rejects unknown, malformed or path-like names."""
+    for candidate in (tz_name, settings.tz, "UTC"):
+        if not candidate:
+            continue
+        try:
+            return ZoneInfo(candidate.strip())
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
+            continue
+    return ZoneInfo("UTC")
+
+
+def _requested_timezone(tz_name: str | None) -> str | None:
+    """Validate a viewer-supplied IANA timezone name; None when absent or bad."""
+    if not tz_name:
+        return None
+    value = tz_name.strip()
+    if not value or len(value) > 64:
+        return None
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        return None
+    return value
+
+
+def _today_in_timezone(tz_name: str | None = None) -> date:
+    return datetime.now(_zone_or_default(tz_name)).date()
+
+
+def _air_date_in_timezone(air_date: str | None, tz_name: str | None = None) -> str | None:
+    """Return the viewer-local calendar day for a provider date-only air date.
+
+    TMDB/TheTVDB air dates are date-only strings. Episode pages render them as
+    UTC-midnight instants in the viewer's timezone, so a date can land one day
+    earlier for viewers west of UTC. Calendar buckets and Airing Today use this
+    same conversion so every surface agrees on which day an episode airs.
+    """
+    if not air_date:
+        return air_date
+    try:
+        day = date.fromisoformat(air_date)
+    except ValueError:
+        return air_date
+    instant = datetime(day.year, day.month, day.day, tzinfo=dt_timezone.utc)
+    return instant.astimezone(_zone_or_default(tz_name)).date().isoformat()
 
 
 def _server_today() -> date:
@@ -522,11 +571,26 @@ async def _background_compute(user_id: int) -> None:
         _computing.discard(user_id)
 
 
-def _trim_window(result: dict, days: int) -> dict:
+def _trim_window(result: dict, days: int, tz_name: str | None = None) -> dict:
     """The cached payload spans CALENDAR_WINDOW_DAYS ahead; hand back only the
-    first `days` of it (today counts as day one)."""
+    first `days` of it (today counts as day one).
+
+    With a viewer timezone, "today" and each date-only air date are evaluated
+    in that timezone so the returned window matches what episode pages show
+    the viewer.
+    """
     calendar = result.get("calendar") or {}
     entries = calendar.get("entries")
+    if tz_name:
+        today = _today_in_timezone(tz_name)
+        trimmed = {**calendar, "today": today.isoformat()}
+        if entries:
+            last = (today + timedelta(days=days - 1)).isoformat()
+            trimmed["entries"] = [
+                e for e in entries
+                if (_air_date_in_timezone(e.get("air_date"), tz_name) or "") <= last
+            ]
+        return {**result, "calendar": trimmed}
     if not entries or days >= CALENDAR_WINDOW_DAYS:
         return result
     today = calendar.get("today") or _server_today().isoformat()
@@ -575,9 +639,11 @@ async def get_calendar(
     sonarr_only: bool = Query(False),
     sonarr_monitored: bool = Query(False),
     days: int = Query(CALENDAR_DEFAULT_DAYS, ge=1, le=CALENDAR_WINDOW_DAYS),
+    timezone: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_or_api_key),
 ):
+    tz_name = _requested_timezone(timezone)
     if cached_only:
         row = (
             await db.execute(select(UserCalendarCache).where(UserCalendarCache.user_id == current_user.id))
@@ -595,21 +661,26 @@ async def get_calendar(
             if not fresh:
                 asyncio.create_task(_background_compute(current_user.id))
             result = _trim_window(
-                {"computed_at": row.computed_at.isoformat(), "cached": True, "calendar": row.payload}, days
+                {"computed_at": row.computed_at.isoformat(), "cached": True, "calendar": row.payload},
+                days,
+                tz_name,
             )
             return await _apply_sonarr(db, current_user.id, result, sonarr_only, sonarr_monitored)
         asyncio.create_task(_background_compute(current_user.id))
         return await _apply_sonarr(
             db, current_user.id, {"computed_at": None, "cached": False, "calendar": {"entries": []}}, False, False
         )
-    result = _trim_window(await _load_or_compute(db, current_user.id, force=False), days)
+    result = _trim_window(await _load_or_compute(db, current_user.id, force=False), days, tz_name)
     return await _apply_sonarr(db, current_user.id, result, sonarr_only, sonarr_monitored)
 
 
 @router.post("/refresh")
 async def refresh_calendar(
     days: int = Query(CALENDAR_DEFAULT_DAYS, ge=1, le=CALENDAR_WINDOW_DAYS),
+    timezone: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user_or_api_key),
 ):
-    return _trim_window(await _load_or_compute(db, current_user.id, force=True), days)
+    return _trim_window(
+        await _load_or_compute(db, current_user.id, force=True), days, _requested_timezone(timezone)
+    )

@@ -4,10 +4,13 @@ import FilterPanel from "../components/FilterPanel.astro";
 import { api, tmdbImageUrl, type CalendarEntry } from "../lib/api";
 import { ratingPosterUrl } from "../lib/posters";
 import { formatDate } from "../lib/format";
+import { getViewerTimeZone } from "../lib/viewerTimeZone";
+import { airDateInTimeZone, todayIsoInTimeZone } from "../lib/airDates";
 import { m } from "../paraglide/messages.js";
 export const prerender = false;
 
 const { token } = Astro.locals;
+const viewerTz = getViewerTimeZone(Astro.cookies);
 Astro.response.headers.set("Cache-Control", "no-store");
 
 // cached_only=true never blocks on a TMDB recompute (see backend/routers/
@@ -37,7 +40,7 @@ const sonarrMonitored = arr.includes("monitored");
 let calendarData: Awaited<ReturnType<typeof api.calendar.get>> | null = null;
 let loadError = "";
 try {
-  calendarData = await api.calendar.get(token, true, lookaheadDays, sonarrOnly, sonarrMonitored);
+  calendarData = await api.calendar.get(token, true, lookaheadDays, sonarrOnly, sonarrMonitored, viewerTz);
 } catch (e: any) {
   loadError = e.message;
 }
@@ -52,7 +55,10 @@ const entries = (calendarData?.calendar?.entries ?? []).filter((e) =>
   (source === "watchlist" ? e.from_watchlist : source === "tracked" ? !e.from_watchlist : true)
 );
 const hasFilters = !!(arr.length || collection || watch || source);
-const todayIso = calendarData?.calendar?.today ?? new Date().toISOString().slice(0, 10);
+// Dates are bucketed on the viewer's calendar day: date-only air dates are
+// rendered in the viewer's timezone (see airDates.ts) so the calendar agrees
+// with episode pages and the home Airing Today shelf.
+const todayIso = todayIsoInTimeZone(viewerTz);
 
 function dayLabel(iso: string, today: string): string {
   const d = Date.UTC(...(iso.split('-').map(Number) as [number, number, number]));
@@ -75,7 +81,7 @@ function entryHref(e: CalendarEntry): string {
 // into it reproduces the same day-by-day ordering without re-sorting.
 const byDay: Record<string, CalendarEntry[]> = {};
 for (const e of entries) {
-  (byDay[e.air_date] ??= []).push(e);
+  (byDay[airDateInTimeZone(e.air_date, viewerTz)] ??= []).push(e);
 }
 const days = Object.keys(byDay);
 ---

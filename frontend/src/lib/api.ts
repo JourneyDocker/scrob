@@ -1776,8 +1776,8 @@ export const api = {
   },
 
   calendar: {
-    get: (token?: string, cachedOnly?: boolean, days?: number, sonarrOnly?: boolean, sonarrMonitored?: boolean) =>
-      get<CalendarResponse>("/calendar", { ...(cachedOnly ? { cached_only: true } : {}), ...(days ? { days } : {}), ...(sonarrOnly ? { sonarr_only: true } : {}), ...(sonarrMonitored ? { sonarr_monitored: true } : {}) }, token),
+    get: (token?: string, cachedOnly?: boolean, days?: number, sonarrOnly?: boolean, sonarrMonitored?: boolean, timezone?: string) =>
+      get<CalendarResponse>("/calendar", { ...(cachedOnly ? { cached_only: true } : {}), ...(days ? { days } : {}), ...(sonarrOnly ? { sonarr_only: true } : {}), ...(sonarrMonitored ? { sonarr_monitored: true } : {}), ...(timezone ? { timezone } : {}) }, token),
     refresh: (token?: string) =>
       post<CalendarResponse>("/calendar/refresh", undefined, token),
   },

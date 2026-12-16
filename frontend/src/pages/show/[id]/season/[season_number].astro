@@ -154,7 +154,7 @@ const viewerTz = getViewerTimeZone(Astro.cookies);
               )}
               {season.air_date && (
                 <>
-                  <span>{m.season_premiered({ date: formatDate(season.air_date, { year: 'numeric', month: 'long', day: 'numeric' }) })}</span>
+                  <span>{m.season_premiered({ date: formatDate(season.air_date, { year: 'numeric', month: 'long', day: 'numeric', timeZone: viewerTz }) })}</span>
                 </>
               )}
             </div>
@@ -275,7 +275,7 @@ const viewerTz = getViewerTimeZone(Astro.cookies);
                         </div>
                         {ep.air_date && (
                           <p class="text-xs font-bold text-zinc-500 uppercase tracking-widest">
-                            {formatDate(ep.air_date, { year: 'numeric', month: 'short', day: 'numeric' })}
+                            {formatDate(ep.air_date, { year: 'numeric', month: 'short', day: 'numeric', timeZone: viewerTz })}
                           </p>
                         )}
                         {ep.last_watched_at && (
