@@ -306,6 +306,54 @@ async def list_available_orders(
     return list(deduped.values())
 
 
+def _is_specials_group(group: dict) -> bool:
+    """Whether a TMDB episode-group subgroup is the show's Specials season -
+    named "Specials" (the convention TMDB's own UI uses), or made up entirely
+    of canonical season-0 episodes."""
+    name = (group.get("name") or "").strip().lower()
+    if name in ("specials", "special"):
+        return True
+    episodes = group.get("episodes") or []
+    return bool(episodes) and all(
+        ep.get("season_number") is not None and int(ep["season_number"]) == 0
+        for ep in episodes
+    )
+
+
+def _tmdb_group_display_seasons(groups: list[dict]) -> list[int]:
+    """Display season numbers for TMDB episode-group subgroups, in sorted
+    order.
+
+    TMDB's subgroup `order` is usually the season number (0 = Specials, 1+ =
+    regular seasons), but some groups start their first regular season at
+    order 0 instead. When the group at order 0 is not Specials, orders shift
+    by one so that regular season becomes Season 1 rather than Specials.
+    Specials identified by name or content always becomes display season 0.
+    Groups without an `order` fall back to positional numbering.
+    """
+    offset = 0
+    if groups and groups[0].get("order") == 0 and not _is_specials_group(groups[0]):
+        offset = 1
+    numbers: list[int] = []
+    specials_taken = False
+    next_fallback = 1
+    for g in groups:
+        if not specials_taken and _is_specials_group(g):
+            specials_taken = True
+            numbers.append(0)
+            continue
+        order = g.get("order")
+        if order is None:
+            ds = next_fallback
+        else:
+            ds = int(order) + offset
+            if ds < 1:
+                ds = next_fallback
+        next_fallback = max(next_fallback, ds + 1)
+        numbers.append(ds)
+    return numbers
+
+
 async def _order_positions_from_tmdb_group(
     series_tmdb_id: int, order_key: str, tmdb_api_key: str, cache_ttl: float | None,
 ) -> list[ShowEpisodePosition]:
@@ -314,9 +362,9 @@ async def _order_positions_from_tmdb_group(
     rows: list[ShowEpisodePosition] = []
     seen_display: set[tuple[int, int]] = set()
     seen_canonical: set[int] = set()
-    for display_season, g in enumerate(
-        sorted(data.get("groups") or [], key=lambda x: x.get("order", 0)), start=1
-    ):
+    groups = sorted(data.get("groups") or [], key=lambda x: x.get("order", 0))
+    display_seasons = _tmdb_group_display_seasons(groups)
+    for display_season, g in zip(display_seasons, groups):
         episodes = sorted(g.get("episodes") or [], key=lambda x: x.get("order", 0))
         for display_episode, ep in enumerate(episodes, start=1):
             eid, s, e = ep.get("id"), ep.get("season_number"), ep.get("episode_number")

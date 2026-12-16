@@ -1308,15 +1308,15 @@ class OrderKeyHelpersTests(unittest.TestCase):
 
 
 class OrderPositionsFromTmdbGroupTests(unittest.IsolatedAsyncioTestCase):
-    async def test_maps_group_and_episode_order_to_display_numbers(self) -> None:
+    async def test_specials_at_order_zero_then_season_numbers_follow(self) -> None:
         payload = {
             "groups": [
-                {"order": 1, "episodes": [
+                {"order": 1, "name": "Season 1", "episodes": [
                     {"id": 20, "season_number": 1, "episode_number": 2, "order": 1},
                     {"id": 10, "season_number": 1, "episode_number": 1, "order": 0},
                 ]},
-                {"order": 0, "episodes": [
-                    {"id": 30, "season_number": 2, "episode_number": 1, "order": 0},
+                {"order": 0, "name": "Specials", "episodes": [
+                    {"id": 30, "season_number": 0, "episode_number": 1, "order": 0},
                 ]},
             ],
         }
@@ -1326,11 +1326,30 @@ class OrderPositionsFromTmdbGroupTests(unittest.IsolatedAsyncioTestCase):
             )
 
         by_eid = {r.tmdb_episode_id: r for r in rows}
-        # groups sorted by .order -> the order:0 group is display season 1
-        self.assertEqual((by_eid[30].display_season, by_eid[30].display_episode), (1, 1))
-        self.assertEqual((by_eid[10].display_season, by_eid[10].display_episode), (2, 1))
-        self.assertEqual((by_eid[20].display_season, by_eid[20].display_episode), (2, 2))
+        self.assertEqual((by_eid[30].display_season, by_eid[30].display_episode), (0, 1))
+        self.assertEqual((by_eid[10].display_season, by_eid[10].display_episode), (1, 1))
+        self.assertEqual((by_eid[20].display_season, by_eid[20].display_episode), (1, 2))
         self.assertEqual((by_eid[20].tmdb_season_number, by_eid[20].tmdb_episode_number), (1, 2))
+
+    async def test_regular_season_at_order_zero_is_still_season_one(self) -> None:
+        payload = {
+            "groups": [
+                {"order": 0, "name": "Season 1", "episodes": [
+                    {"id": 10, "season_number": 1, "episode_number": 1, "order": 0},
+                ]},
+                {"order": 1, "name": "Season 2", "episodes": [
+                    {"id": 20, "season_number": 2, "episode_number": 1, "order": 0},
+                ]},
+            ],
+        }
+        with patch.object(_tmdb, "get_episode_group", AsyncMock(return_value=payload)):
+            rows = await _eo._order_positions_from_tmdb_group(
+                99, "tmdb:group:abc", "k", None
+            )
+
+        by_eid = {r.tmdb_episode_id: r for r in rows}
+        self.assertEqual((by_eid[10].display_season, by_eid[10].display_episode), (1, 1))
+        self.assertEqual((by_eid[20].display_season, by_eid[20].display_episode), (2, 1))
 
 
 class _PositionsDB(unittest.IsolatedAsyncioTestCase):
@@ -1370,7 +1389,7 @@ class BuildOrderPositionsTests(_PositionsDB):
         self.assertEqual(summary["positions"], 3)
 
         async with self.Session() as db:
-            # display (1,2) is canonical S1E3
+            # display (1,2) is canonical S1E3 (order-0 regular group is Season 1)
             self.assertEqual(
                 await _eo.resolve_display_to_canonical(db, 555, "tmdb:group:xyz", 1, 2),
                 (1, 3),

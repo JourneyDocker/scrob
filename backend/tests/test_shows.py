@@ -467,6 +467,40 @@ class RemapShowSeasonsTests(unittest.TestCase):
         shows._remap_show_seasons(payload, by_canonical)
         self.assertEqual(len(payload["seasons"]["season_1"]), 1)
 
+    def test_display_season_zero_is_named_specials(self):
+        by_canonical = {(0, 1): self._pos(0, 1, 0, 1, 5)}
+        payload = {"seasons": {"season_0": [
+            {"tmdb_id": 5, "season_number": 0, "episode_number": 1, "title": "Special"},
+        ]}}
+        shows._remap_show_seasons(payload, by_canonical)
+        self.assertEqual(payload["seasons_meta"][0]["season_number"], 0)
+        self.assertEqual(payload["seasons_meta"][0]["name"], "Specials")
+
+
+class TmdbGroupSeasonArtTests(unittest.IsolatedAsyncioTestCase):
+    async def test_uses_group_names_from_tmdb(self) -> None:
+        payload = {"groups": [
+            {"order": 1, "name": "Substitute Shinigami", "episodes": [
+                {"id": 1, "season_number": 1, "episode_number": 1, "order": 0},
+            ]},
+            {"order": 0, "name": "Specials", "episodes": [
+                {"id": 2, "season_number": 0, "episode_number": 1, "order": 0},
+            ]},
+        ]}
+        with patch("routers.shows.tmdb.get_episode_group", AsyncMock(return_value=payload)):
+            art = await shows._tmdb_group_season_art("tmdb:group:abc", "tk")
+        self.assertEqual(art, {0: {"name": "Specials"}, 1: {"name": "Substitute Shinigami"}})
+
+    async def test_regular_season_at_order_zero_keeps_name(self) -> None:
+        payload = {"groups": [
+            {"order": 0, "name": "Book One", "episodes": [
+                {"id": 1, "season_number": 1, "episode_number": 1, "order": 0},
+            ]},
+        ]}
+        with patch("routers.shows.tmdb.get_episode_group", AsyncMock(return_value=payload)):
+            art = await shows._tmdb_group_season_art("tmdb:group:abc", "tk")
+        self.assertEqual(art, {1: {"name": "Book One"}})
+
 
 if __name__ == "__main__":
     unittest.main()

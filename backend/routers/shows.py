@@ -48,6 +48,7 @@ from core.episode_order import (
     list_available_orders,
     build_order_positions,
     get_position_maps,
+    _tmdb_group_display_seasons,
     _tvdb_season_type,
 )
 from core.enrichment import (
@@ -961,6 +962,36 @@ async def _tvdb_season_art(
     return art
 
 
+async def _tmdb_group_season_art(order_key: str, tmdb_api_key: str | None) -> dict[int, dict]:
+    """`{display_season_number: {"name": ...}}` from a TMDB episode group's
+    subgroup names, mirroring _tvdb_season_art for `tmdb:group:*` orders.
+    Empty on a failed fetch - callers fall back to generic season names."""
+    if not order_key.startswith("tmdb:group:") or not tmdb_api_key:
+        return {}
+    group_id = order_key.split(":", 2)[2]
+    try:
+        data = await tmdb.get_episode_group(group_id, api_key=tmdb_api_key)
+    except Exception:
+        return {}
+    groups = sorted(data.get("groups") or [], key=lambda g: g.get("order", 0))
+    seasons = _tmdb_group_display_seasons(groups)
+    art: dict[int, dict] = {}
+    for g, ds in zip(groups, seasons):
+        name = (g.get("name") or "").strip()
+        if name:
+            art.setdefault(ds, {"name": name})
+    return art
+
+
+async def _order_season_art(
+    db: AsyncSession, user_id: int, order_key: str, tvdb_id: int | None,
+    tmdb_api_key: str | None,
+) -> dict[int, dict]:
+    if order_key.startswith("tmdb:group:"):
+        return await _tmdb_group_season_art(order_key, tmdb_api_key)
+    return await _tvdb_season_art(db, user_id, order_key, tvdb_id)
+
+
 def _remap_show_seasons(payload: dict, by_canonical: dict, season_art: dict[int, dict] | None = None) -> None:
     """Rewrite a get_show payload's `seasons` dict and `seasons_meta` list into a
     non-aired ordering, in place. `by_canonical` maps
@@ -995,7 +1026,7 @@ def _remap_show_seasons(payload: dict, by_canonical: dict, season_art: dict[int,
     payload["seasons_meta"] = [
         {
             "season_number": ds,
-            "name": (season_art.get(ds) or {}).get("name") or f"Season {ds}",
+            "name": (season_art.get(ds) or {}).get("name") or ("Specials" if ds == 0 else f"Season {ds}"),
             "overview": None,
             "poster_path": (season_art.get(ds) or {}).get("poster_path") or payload.get("poster_path"),
             "episode_count": count,
@@ -1060,7 +1091,7 @@ async def _resolve_ordered_season(
     art = (season_art or {}).get(display_season) or {}
     synth = {
         "id": None,
-        "name": art.get("name") or f"Season {display_season}",
+        "name": art.get("name") or ("Specials" if display_season == 0 else f"Season {display_season}"),
         "overview": None,
         # TMDB-relative path (the header's canonical season poster) - callers
         # run it through tmdb.poster_url. poster_url is an already-absolute
@@ -1586,8 +1617,9 @@ async def get_show(
             "where_to_watch": where_to_watch,
         }
         if order_positions_by_canonical:
-            season_art = await _tvdb_season_art(
+            season_art = await _order_season_art(
                 db, effective_user_id, selected_episode_order, show_payload.get("tvdb_id"),
+                api_key,
             )
             _remap_show_seasons(show_payload, order_positions_by_canonical, season_art)
         return show_payload
@@ -1727,9 +1759,10 @@ async def get_show(
             "where_to_watch": where_to_watch,
         }
         if order_positions_by_canonical:
-            season_art = await _tvdb_season_art(
+            season_art = await _order_season_art(
                 db, effective_user_id, selected_episode_order,
                 (data.get("external_ids") or {}).get("tvdb_id"),
+                api_key,
             )
             _remap_show_seasons(tmdb_show_payload, order_positions_by_canonical, season_art)
         return tmdb_show_payload
@@ -1808,11 +1841,12 @@ async def get_show_season(
             tmdb_show_data = await tmdb.get_show(
                 series_tmdb_id, api_key=api_key, language=metadata_lang,
             )
-        season_art = await _tvdb_season_art(
+        season_art = await _order_season_art(
             db, effective_user_id, order_key,
             (order_pref_row.tvdb_id if order_pref_row else None)
             or (show.tvdb_id if show else None)
             or ((((show.tmdb_data if show else tmdb_show_data) or {}).get("external_ids") or {}).get("tvdb_id")),
+            api_key,
         )
         ordered_season = await _resolve_ordered_season(
             db, series_tmdb_id, order_key, season_number, api_key, metadata_lang, season_art,
@@ -2470,7 +2504,7 @@ async def get_episode_detail(
             "guest_stars": guest_stars,
             "show": show_info,
             "season": {
-                "name": season_tmdb.get("name") or f"Season {display_season}",
+                "name": season_tmdb.get("name") or ("Specials" if display_season == 0 else f"Season {display_season}"),
                 "season_number": display_season,
                 "poster_path": tmdb.poster_url(season_tmdb.get("poster_path")),
             },
