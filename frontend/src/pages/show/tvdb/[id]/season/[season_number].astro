@@ -181,7 +181,7 @@ const viewerTz = getViewerTimeZone(Astro.cookies);
             )}
             {user && <WatchStats plays={season.play_count} watchTimeMinutes={season.watch_time_minutes} lastWatchedAt={season.last_watched_at} historyHref={`/show/tvdb/${id}/history?season=${season_number}`} timeZone={viewerTz} />}
 
-            {user && season.show_in_library && (
+            {user && (
               <div class="mb-6">
                 <button
                   id="refresh-metadata-btn"

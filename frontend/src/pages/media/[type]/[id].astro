@@ -51,7 +51,7 @@ const rateSubtitle = isEpisode ? (item?.title ?? "") : "";
 // Episode: the landscape still (ActionBar flags episodes landscape), show
 // poster as fallback. Movie: its poster.
 const ratePosterPath = isEpisode ? (item?.poster_path ?? item?.show_poster_path) : posterPath;
-const showRefreshBtn = !!user && item?.in_library && (item.type === "movie" || (isEpisode && !!item.show_tmdb_id));
+const showRefreshBtn = !!user && !!item && (item.type === "movie" || (isEpisode && !!item.show_tmdb_id));
 
 const today = new Date();
 function fmtDate(iso: string): string {
@@ -313,7 +313,7 @@ const refreshUrl = isEpisode
               </div>
             )}
 
-            {(isMovie || (isEpisode && (item.in_library ?? false))) && (
+            {(isMovie || isEpisode) && (
               <div class="mb-8 flex flex-wrap gap-3 items-start">
                 {showRefreshBtn && (
                   <button

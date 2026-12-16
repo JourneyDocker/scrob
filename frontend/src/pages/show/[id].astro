@@ -238,7 +238,7 @@ const posterPath = show
               </div>
             )}
             {user && <WatchStats plays={show.play_count} watchTimeMinutes={show.watch_time_minutes} lastWatchedAt={show.last_watched_at} historyHref={`/show/${id}/history`} timeZone={getViewerTimeZone(Astro.cookies)} />}
-            {user && show.id && (
+            {user && (
               <div class="mb-6">
                 <EpisodeOrderSelector
                   tmdbId={show.tmdb_id}
@@ -250,7 +250,7 @@ const posterPath = show
             )}
 
             <div class="mb-8 flex flex-wrap gap-3 items-start">
-              {user && show.id && (
+              {user && (
                 <button
                   id="refresh-metadata-btn"
                   data-show-id={id}

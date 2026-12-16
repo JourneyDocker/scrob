@@ -227,7 +227,7 @@ const posterPath = show
             )}
 
             <div class="mb-8 flex flex-wrap gap-3 items-start">
-              {user && show.id && (
+              {user && (
                 <button
                   id="refresh-metadata-btn"
                   data-tvdb-id={id}
@@ -427,9 +427,8 @@ const posterPath = show
 
   const token = (window as any).__AUTH_TOKEN__ ?? '';
   const tvdbId = document.getElementById('refresh-metadata-btn')?.dataset.tvdbId ?? '';
-  const hasLocalShow = document.getElementById('refresh-metadata-btn')?.dataset.hasLocalShow === 'true';
   const btn = document.getElementById('refresh-metadata-btn');
-  if (btn && hasLocalShow) {
+  if (btn) {
     btn.addEventListener('click', async () => {
       const icon = document.getElementById('refresh-icon');
       const label = document.getElementById('refresh-label');

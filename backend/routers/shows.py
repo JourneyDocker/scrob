@@ -2553,8 +2553,6 @@ async def refresh_show_metadata(
         select(ShowModel).where(ShowModel.tmdb_id == series_tmdb_id)
     )
     show = show_result.scalar_one_or_none()
-    if not show:
-        raise HTTPException(status_code=404, detail="Show not found in local library")
 
     try:
         # cache_ttl=None: this is the user explicitly asking for fresh data -
@@ -2564,6 +2562,11 @@ async def refresh_show_metadata(
         data = await tmdb.get_show(series_tmdb_id, api_key=api_key, cache_ttl=None)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"TMDB fetch failed: {e}")
+
+    # A show outside the local library has no stored Show/Media rows to update,
+    # but the refresh still succeeds after re-fetching from TMDB.
+    if not show:
+        return {"message": "Metadata refreshed successfully"}
 
     apply_show_metadata(show, data)
 
@@ -3766,8 +3769,6 @@ async def refresh_tvdb_show_metadata(
 
     show_result = await db.execute(select(ShowModel).where(ShowModel.tvdb_id == tvdb_id))
     show = show_result.scalar_one_or_none()
-    if not show:
-        raise HTTPException(status_code=404, detail="Show not found in local library")
 
     try:
         # cache_ttl=None: this is the user explicitly asking for fresh data -
@@ -3775,6 +3776,11 @@ async def refresh_tvdb_show_metadata(
         raw = await tvdb_client.get_series(tvdb_id, api_key, cache_ttl=None)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"TVDB fetch failed: {e}")
+
+    # A show outside the local library has no stored Show/Media rows to update,
+    # but the refresh still succeeds after re-fetching from TVDB.
+    if not show:
+        return {"message": "Metadata refreshed successfully"}
 
     metadata_lang = await get_user_metadata_language(db, current_user.id)
     tvdb_lang = tvdb_client.tvdb_language(metadata_lang)

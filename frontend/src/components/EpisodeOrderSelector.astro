@@ -35,7 +35,7 @@ const pillOff = "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800";
       <button type="button" data-provider="tvdb" aria-pressed={provider === "tvdb"} hidden
         class:list={[pill, provider === "tvdb" ? pillOn : pillOff]}>TVDB</button>
     </div>
-    <div data-order-toggle-wrap class="flex rounded-xl border border-zinc-700 bg-zinc-950 p-1" hidden>
+    <div data-order-toggle-wrap class="flex rounded-xl border border-zinc-700 bg-zinc-950 p-1">
       <button
         type="button"
         data-order-toggle
@@ -204,11 +204,6 @@ const pillOff = "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800";
       const applied = selector.dataset.selected!;
       const appliedProvider = providerOf(applied);
 
-      // Nothing to choose - a show with only aired order. Keep it hidden.
-      if (orders.length <= 1) {
-        selector.hidden = true;
-        return;
-      }
       selector.hidden = false;
 
       // Provider toggle: shown only when the show actually has both TMDB and
@@ -222,15 +217,18 @@ const pillOff = "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800";
         b.setAttribute('aria-pressed', String(p === appliedProvider));
       });
 
-      // Order options for the applied provider. The toggle only appears when
-      // there's more than one to choose from; its label is the applied order.
+      // Order options for the applied provider. The toggle always shows the
+      // applied order label - it only expands when there's more than one to
+      // choose from; a single-order show still shows its current ordering.
       const opts = optionsFor(appliedProvider);
-      orderToggleWrap.hidden = opts.length <= 1;
-      if (orderToggleWrap.hidden) expanded = false;
+      orderToggleWrap.hidden = opts.length === 0;
+      const canExpand = opts.length > 1;
+      if (!canExpand) expanded = false;
       orderToggleLabel.textContent =
         orders.find((o) => o.key === applied)?.label
         ?? (applied === 'tmdb:aired' ? m.episode_order_aired() : applied);
       orderToggle.setAttribute('aria-expanded', String(expanded));
+      orderChevron.classList.toggle('hidden', !canExpand);
       orderChevron.classList.toggle('rotate-180', expanded);
 
       orderRow.hidden = !expanded;
@@ -240,7 +238,12 @@ const pillOff = "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800";
       }
     }
 
-    orderToggle.addEventListener('click', () => { expanded = !expanded; render(); });
+    orderToggle.addEventListener('click', () => {
+      const applied = selector.dataset.selected ?? 'tmdb:aired';
+      if (optionsFor(providerOf(applied)).length <= 1) return;
+      expanded = !expanded;
+      render();
+    });
 
     providerGroup.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
       // Clicking a provider always applies that provider's default ordering.

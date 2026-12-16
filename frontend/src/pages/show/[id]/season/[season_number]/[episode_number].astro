@@ -11,6 +11,7 @@ import TraktCommentsSection from "../../../../../components/TraktCommentsSection
 import CastCrewSection from "../../../../../components/CastCrewSection.astro";
 import VideoPlayer from "../../../../../components/VideoPlayer.astro";
 import ManualScrobble from "../../../../../components/ManualScrobble.astro";
+import EpisodeOrderSelector from "../../../../../components/EpisodeOrderSelector.astro";
 import { api, type EpisodeDetail } from "../../../../../lib/api";
 import { spoiler } from "../../../../../lib/spoilers";
 
@@ -203,6 +204,16 @@ const seen = !!episode?.watched;
               </div>
             )}
 
+            {user && (
+              <div class="mb-6">
+                <EpisodeOrderSelector
+                  tmdbId={Number(id)}
+                  selected={episode.episode_order ?? "tmdb:aired"}
+                  token={token}
+                />
+              </div>
+            )}
+
             {user && <WatchStats plays={episode.play_count} watchTimeMinutes={episode.watch_time_minutes} lastWatchedAt={episode.last_watched_at} timeZone={getViewerTimeZone(Astro.cookies)} />}
 
             {user && (
@@ -243,7 +254,7 @@ const seen = !!episode?.watched;
               </div>
             )}
 
-            {user && episode.in_library && (
+            {user && (
               <div class="mb-8 flex flex-wrap gap-3 items-start">
                 <button
                   id="refresh-metadata-btn"
@@ -258,14 +269,16 @@ const seen = !!episode?.watched;
                   </svg>
                   <span id="refresh-label">{m.media_refresh_metadata()}</span>
                 </button>
-                <VideoPlayer
-                  tmdbId={episode.tmdb_id}
-                  mediaType="episode"
-                  inLibrary={episode.in_library ?? false}
-                  title={`${show?.title} - ${episode.title}`}
-                  token={token}
-                  secondary
-                />
+                {episode.in_library && (
+                  <VideoPlayer
+                    tmdbId={episode.tmdb_id}
+                    mediaType="episode"
+                    inLibrary={episode.in_library ?? false}
+                    title={`${show?.title} - ${episode.title}`}
+                    token={token}
+                    secondary
+                  />
+                )}
               </div>
             )}
 

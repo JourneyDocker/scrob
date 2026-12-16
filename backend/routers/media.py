@@ -4450,23 +4450,25 @@ async def refresh_movie_metadata(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Re-fetch TMDB metadata for a movie the user has in their library."""
+    """Re-fetch TMDB metadata for any movie, watched/collected or not."""
     from core.enrichment import enrich_media
 
+    tmdb_key = await get_user_tmdb_key(db, current_user.id)
     result = await db.execute(
         select(Media).where(Media.tmdb_id == tmdb_id, Media.media_type == MediaType.movie)
     )
-    media = result.scalar_one_or_none()
+    media = result.scalars().first()
     if not media:
-        raise HTTPException(status_code=404, detail="Movie not found")
+        if not check_tmdb_key(tmdb_key):
+            raise HTTPException(status_code=400, detail="TMDB API key not configured")
+        try:
+            # cache_ttl=None: bypass the shared TMDB response cache so the
+            # refresh actually re-fetches fresh metadata.
+            await tmdb.get_movie(tmdb_id, api_key=tmdb_key, cache_ttl=None)
+        except Exception as e:
+            raise HTTPException(status_code=502, detail=f"TMDB fetch failed: {e}")
+        return {"message": "Metadata refreshed successfully"}
 
-    coll_result = await db.execute(
-        select(Collection).where(Collection.user_id == current_user.id, Collection.media_id == media.id)
-    )
-    if not coll_result.scalar_one_or_none():
-        raise HTTPException(status_code=403, detail="Movie not in your library")
-
-    tmdb_key = await get_user_tmdb_key(db, current_user.id)
     # bypass_cache: this is the user explicitly asking for fresh data - see
     # the matching comment on enrich_media's bypass_cache parameter.
     await enrich_media(media, api_key=tmdb_key, bypass_cache=True)
