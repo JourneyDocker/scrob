@@ -1512,8 +1512,8 @@ class ListAvailableOrdersTests(unittest.IsolatedAsyncioTestCase):
     async def test_combines_tmdb_groups_and_tvdb_types_with_aired_first(self) -> None:
         groups = {"results": [
             {"id": "g1", "name": "DVD Order", "type": 3, "episode_count": 40},
-            {"id": "g2", "name": "Aired", "type": 1, "episode_count": 40},   # skipped (type 1)
-            {"id": "g3", "name": "Empty", "type": 5, "episode_count": 0},    # skipped (empty)
+            {"id": "g2", "name": "TVDB Order", "type": 1, "episode_count": 40},  # kept (type 1 is Original Air Date, not default aired)
+            {"id": "g3", "name": "Empty", "type": 5, "episode_count": 0},        # skipped (empty)
         ]}
         series = {"seasons": [
             {"type": {"id": 1, "name": "Aired Order", "type": "official"}},
@@ -1528,10 +1528,10 @@ class ListAvailableOrdersTests(unittest.IsolatedAsyncioTestCase):
         keys = [o["key"] for o in orders]
         self.assertEqual(keys[0], "tmdb:aired")
         self.assertIn("tmdb:group:g1", keys)
+        self.assertIn("tmdb:group:g2", keys)
         self.assertIn("tvdb:official", keys)
         self.assertIn("tvdb:dvd", keys)
         self.assertIn("tvdb:type:4271", keys)
-        self.assertNotIn("tmdb:group:g2", keys)
         self.assertNotIn("tmdb:group:g3", keys)
 
 

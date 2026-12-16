@@ -262,7 +262,11 @@ async def list_available_orders(
         try:
             data = await tmdb.get_episode_groups(series_tmdb_id, api_key=tmdb_api_key)
             for g in data.get("results") or []:
-                if not g.get("id") or (g.get("episode_count") or 0) == 0 or g.get("type") == 1:
+                # Type 1 ("Original Air Date") is not the show's regular aired
+                # order - TMDB has alternate groups of that type too (season
+                # splits, TVDB order, specials-only), so keep every non-empty
+                # group.
+                if not g.get("id") or (g.get("episode_count") or 0) == 0:
                     continue
                 label = g.get("name") or tmdb.EPISODE_GROUP_TYPE_LABELS.get(g.get("type"), "Alternate Order")
                 orders.append({"key": f"tmdb:group:{g['id']}", "label": label, "provider": "tmdb"})

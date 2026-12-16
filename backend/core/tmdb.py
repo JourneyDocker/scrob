@@ -308,8 +308,9 @@ async def get_episode_external_ids(
     )
 
 
-# TMDB episode-group type ids -> a human label (see #174). 1 is the show's
-# regular aired order and is offered separately, so it's excluded by callers.
+# TMDB episode-group type ids -> a human label (see #174). Type 1 is "Original
+# Air Date": alternate groups can use it too (season splits, TVDB order,
+# specials-only), so callers must not drop a group just for its type.
 EPISODE_GROUP_TYPE_LABELS = {
     1: "Original Air Date",
     2: "Absolute Order",
