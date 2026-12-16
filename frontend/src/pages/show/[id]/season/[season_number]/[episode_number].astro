@@ -11,7 +11,6 @@ import TraktCommentsSection from "../../../../../components/TraktCommentsSection
 import CastCrewSection from "../../../../../components/CastCrewSection.astro";
 import VideoPlayer from "../../../../../components/VideoPlayer.astro";
 import ManualScrobble from "../../../../../components/ManualScrobble.astro";
-import EpisodeOrderSelector from "../../../../../components/EpisodeOrderSelector.astro";
 import { api, type EpisodeDetail } from "../../../../../lib/api";
 import { spoiler } from "../../../../../lib/spoilers";
 
@@ -202,16 +201,6 @@ const viewerTz = getViewerTimeZone(Astro.cookies);
                   airDate={episode.air_date}
                 />
                 {Number(season_number) > 0 && <WatchThroughButton seriesId={Number(id)} season={Number(season_number)} episode={Number(episode_number)} episodeOrder={episode.episode_order ?? "tmdb"} tvdbId={show?.tvdb_id ?? undefined} />}
-              </div>
-            )}
-
-            {user && (
-              <div class="mb-6">
-                <EpisodeOrderSelector
-                  tmdbId={Number(id)}
-                  selected={episode.episode_order ?? "tmdb:aired"}
-                  token={token}
-                />
               </div>
             )}
 

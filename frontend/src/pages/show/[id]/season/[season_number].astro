@@ -9,7 +9,6 @@ import WatchStats from "../../../../components/WatchStats.astro";
 import CommentsSection from "../../../../components/CommentsSection.astro";
 import TraktCommentsSection from "../../../../components/TraktCommentsSection.astro";
 import RatingHeatmap from "../../../../components/RatingHeatmap.astro";
-import EpisodeOrderSelector from "../../../../components/EpisodeOrderSelector.astro";
 import { api, type Season } from "../../../../lib/api";
 import { spoiler } from "../../../../lib/spoilers";
 export const prerender = false;
@@ -184,16 +183,6 @@ const viewerTz = getViewerTimeZone(Astro.cookies);
               </div>
             )}
             {user && <WatchStats plays={season.play_count} watchTimeMinutes={season.watch_time_minutes} lastWatchedAt={season.last_watched_at} historyHref={`/show/${id}/history?season=${season_number}`} timeZone={viewerTz} />}
-
-            {user && (
-              <div class="mb-6">
-                <EpisodeOrderSelector
-                  tmdbId={Number(id)}
-                  selected={activeOrder}
-                  token={token}
-                />
-              </div>
-            )}
 
             {user && (
               <div class="mb-6">
