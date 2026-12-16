@@ -202,6 +202,61 @@ class EpisodeOrderMappingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary["tvdb_id"], 389597)
         self.assertEqual(summary["matched"], 1)
 
+    async def test_extend_existing_completes_a_partial_mapping(self) -> None:
+        # Kanokon: a webhook-built mapping only covered the watched season, and
+        # switching to TVDB aired order reused it as-is - specials vanished.
+        db = AsyncMock()
+        db.execute.return_value = _ExistingResult([
+            SimpleNamespace(tmdb_season_number=1, tmdb_episode_number=1, tvdb_id=500),
+        ])
+        db.add_all = MagicMock()
+        db.flush = AsyncMock()
+        db.begin_nested = MagicMock(return_value=_NestedTxn())
+
+        tmdb_show = {
+            "external_ids": {"tvdb_id": 389597},
+            "seasons": [{"season_number": 0}, {"season_number": 1}],
+        }
+        tmdb_seasons = {
+            0: {"episodes": [
+                {"id": 10, "season_number": 0, "episode_number": 1, "name": "DVD Special 1", "air_date": "2008-06-25"},
+            ]},
+            1: {"episodes": [
+                {"id": 11, "season_number": 1, "episode_number": 1, "name": "Pilot", "air_date": "2008-04-05"},
+            ]},
+        }
+        tvdb_show = {"seasons": [
+            {"number": 0, "type": {"type": "official"}},
+            {"number": 1, "type": {"type": "official"}},
+        ]}
+        tvdb_seasons = {
+            0: [{"id": 600, "seasonNumber": 0, "number": 1, "name": "DVD特典1", "aired": "2008-06-25"}],
+            1: [{"id": 500, "seasonNumber": 1, "number": 1, "name": "Pilot", "aired": "2008-04-05"}],
+        }
+
+        async def _tvdb_eps(tvdb_id, number, *args, **kwargs):
+            return tvdb_seasons[number]
+
+        with (
+            patch("core.episode_order.tmdb.get_show", AsyncMock(return_value=tmdb_show)),
+            patch("core.episode_order.tmdb.get_season", AsyncMock(side_effect=lambda _id, n, **kw: tmdb_seasons[n])),
+            patch("core.episode_order.tmdb.get_episode_external_ids", AsyncMock(return_value={"tvdb_id": None})),
+            patch("core.episode_order.tvdb.get_series", AsyncMock(return_value=tvdb_show)),
+            patch("core.episode_order.tvdb.get_series_episodes", _tvdb_eps),
+        ):
+            summary = await ensure_episode_order_mapping(
+                db, 46414, "tmdb-key", "tvdb-key", extend_existing=True,
+            )
+
+        added = db.add_all.call_args.args[0]
+        self.assertEqual(len(added), 1)
+        self.assertEqual(
+            (added[0].tmdb_season_number, added[0].tmdb_episode_number,
+             added[0].tvdb_season_number, added[0].tvdb_episode_number),
+            (0, 1, 0, 1),
+        )
+        self.assertEqual(summary["matched"], 2)
+
     async def test_force_bypasses_the_shared_tmdb_and_tvdb_caches(self) -> None:
         # Regression for: a "Refresh Metadata"/force-recompute call must not
         # silently return whatever TMDB/TVDB response is already sitting in
@@ -808,6 +863,32 @@ class MatchTmdbToTvdbEpisodesTests(unittest.IsolatedAsyncioTestCase):
             mappings = await _match_tmdb_to_tvdb_episodes(tmdb_episodes, tvdb_episodes, 9103, "tmdb-key")
         got = {(m.tmdb_season_number, m.tmdb_episode_number): (m.tvdb_id, m.match_method) for m in mappings}
         self.assertEqual(got, {(0, 1): (61, "title_date"), (0, 2): (62, "title_date")})
+
+    async def test_untranslated_specials_pair_by_exact_air_date_and_order(self) -> None:
+        # Kanokon-style: TMDB specials carry English DVD labels while TVDB
+        # has original-language titles and no external-id links. Matching the
+        # same-date specials in episode order keeps season 0 mapped.
+        tmdb_episodes = [
+            {"id": 1, "season_number": 0, "episode_number": 1, "name": "DVD Volume 1: Eizou Tokuten 1", "air_date": "2008-06-25"},
+            {"id": 2, "season_number": 0, "episode_number": 2, "name": "DVD Volume 1: Eizou Tokuten 2", "air_date": "2008-06-25"},
+            {"id": 3, "season_number": 0, "episode_number": 3, "name": "Manatsu no Daishanikusai (OVA) 1", "air_date": "2009-10-04"},
+        ]
+        tvdb_episodes = [
+            {"id": 101, "seasonNumber": 0, "number": 1, "name": "かのこんガールズチャンネル 源ちずる", "aired": "2008-06-25"},
+            {"id": 102, "seasonNumber": 0, "number": 2, "name": "そろそろ起きちゃう?", "aired": "2008-06-25"},
+            {"id": 103, "seasonNumber": 0, "number": 14, "name": "真夏の大謝肉祭・上", "aired": "2009-10-04"},
+        ]
+        with patch("core.episode_order.tmdb.get_episode_external_ids", AsyncMock(return_value={"tvdb_id": None})):
+            mappings = await _match_tmdb_to_tvdb_episodes(tmdb_episodes, tvdb_episodes, 46414, "tmdb-key")
+        got = {
+            (m.tmdb_season_number, m.tmdb_episode_number): (m.tvdb_id, m.tvdb_episode_number, m.match_method)
+            for m in mappings
+        }
+        self.assertEqual(got, {
+            (0, 1): (101, 1, "air_date_order"),
+            (0, 2): (102, 2, "air_date_order"),
+            (0, 3): (103, 14, "air_date_order"),
+        })
 
     async def test_used_tvdb_ids_seed_applies_to_external_id_matches_too(self) -> None:
         tmdb_episodes = [

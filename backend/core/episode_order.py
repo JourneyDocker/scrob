@@ -5,6 +5,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable
 from datetime import date
+from types import SimpleNamespace
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -392,7 +393,7 @@ async def _order_positions_from_tvdb_type(
     # Every tvdb:* order needs the tvdb-episode-id <-> canonical bridge.
     await ensure_episode_order_mapping(
         db, series_tmdb_id, tmdb_api_key, tvdb_api_key,
-        force=force, on_progress=on_progress,
+        force=force, extend_existing=True, on_progress=on_progress,
     )
     bridge = {
         m.tvdb_id: m
@@ -993,6 +994,61 @@ async def _match_tmdb_to_tvdb_episodes(
             )
         )
 
+    # Specials often have localized titles that never match across providers
+    # (TMDB's English DVD/OVA labels vs TVDB's original-language titles, with
+    # no external-id link either). When both sides have the same number of
+    # still-unmatched specials on the same air date, pair them in episode
+    # order - that keeps TVDB aired-order specials in the show instead of
+    # dropping the whole season 0 from the mapping/positions.
+    mapped_tmdb_positions = {
+        (m.tmdb_season_number, m.tmdb_episode_number) for m in mappings
+    }
+    tmdb_specials_by_date: dict[str, list[dict]] = {}
+    for episode in tmdb_episodes:
+        if int(episode.get("season_number", -1)) != 0:
+            continue
+        if (int(episode["season_number"]), int(episode["episode_number"])) in mapped_tmdb_positions:
+            continue
+        day = (episode.get("air_date") or "")[:10]
+        if day:
+            tmdb_specials_by_date.setdefault(day, []).append(episode)
+
+    tvdb_specials_by_date: dict[str, list[dict]] = {}
+    for candidate in tvdb_episodes:
+        if candidate.get("id") is None or candidate.get("seasonNumber") is None or candidate.get("number") is None:
+            continue
+        if int(candidate["id"]) in used_tvdb_ids:
+            continue
+        if int(candidate["seasonNumber"]) != 0:
+            continue
+        day = (candidate.get("aired") or "")[:10]
+        if day:
+            tvdb_specials_by_date.setdefault(day, []).append(candidate)
+
+    for day, tmdb_day_specials in tmdb_specials_by_date.items():
+        tvdb_day_specials = tvdb_specials_by_date.get(day) or []
+        if not tvdb_day_specials or len(tmdb_day_specials) != len(tvdb_day_specials):
+            continue
+        tmdb_day_specials.sort(key=lambda e: int(e["episode_number"]))
+        tvdb_day_specials.sort(key=lambda e: int(e["number"]))
+        for episode, match in zip(tmdb_day_specials, tvdb_day_specials):
+            mapped_tvdb_id = int(match["id"])
+            if mapped_tvdb_id in used_tvdb_ids:
+                continue
+            used_tvdb_ids.add(mapped_tvdb_id)
+            mappings.append(
+                EpisodeOrderMapping(
+                    series_tmdb_id=series_tmdb_id,
+                    tmdb_season_number=int(episode["season_number"]),
+                    tmdb_episode_number=int(episode["episode_number"]),
+                    tmdb_episode_id=int(episode["id"]),
+                    tvdb_id=mapped_tvdb_id,
+                    tvdb_season_number=int(match["seasonNumber"]),
+                    tvdb_episode_number=int(match["number"]),
+                    match_method="air_date_order",
+                )
+            )
+
     return mappings
 
 
@@ -1092,6 +1148,7 @@ async def ensure_episode_order_mapping(
     tvdb_api_key: str,
     *,
     force: bool = False,
+    extend_existing: bool = False,
     on_progress: Callable[[int, int], Awaitable[None]] | None = None,
 ) -> dict:
     existing_result = await db.execute(
@@ -1109,10 +1166,25 @@ async def ensure_episode_order_mapping(
     tvdb_id, show_data = await _get_tvdb_id_for_show(series_tmdb_id, tmdb_api_key, cache_ttl)
 
     if existing and not force:
+        if not extend_existing:
+            return {
+                "tvdb_id": tvdb_id,
+                "matched": len(existing),
+                "tmdb_episodes": len(existing),
+                "unmatched": 0,
+            }
+        # Switching to a TVDB order must not strand the show on a partial
+        # mapping built earlier (e.g. the on-demand webhook path mapped only
+        # the watched season). Add rows for any unmapped episodes while
+        # keeping the existing ones - same additive path as #598.
+        added = await _add_missing_mappings(
+            db, SimpleNamespace(tmdb_id=series_tmdb_id, tvdb_id=tvdb_id),
+            tmdb_api_key, tvdb_api_key, existing, cache_ttl, show_data=show_data,
+        )
         return {
             "tvdb_id": tvdb_id,
-            "matched": len(existing),
-            "tmdb_episodes": len(existing),
+            "matched": len(existing) + len(added),
+            "tmdb_episodes": len(existing) + len(added),
             "unmatched": 0,
         }
 
@@ -1283,12 +1355,15 @@ async def _add_missing_mappings(
     tvdb_api_key: str,
     existing: list[EpisodeOrderMapping],
     cache_ttl: float | None,
+    *,
+    show_data: dict | None = None,
 ) -> list[EpisodeOrderMapping]:
     already_mapped_tmdb = {(m.tmdb_season_number, m.tmdb_episode_number) for m in existing}
     already_used_tvdb_ids = {m.tvdb_id for m in existing}
 
     try:
-        show_data = await tmdb.get_show(show.tmdb_id, api_key=tmdb_api_key, cache_ttl=cache_ttl)
+        if show_data is None:
+            show_data = await tmdb.get_show(show.tmdb_id, api_key=tmdb_api_key, cache_ttl=cache_ttl)
         tmdb_episodes, tvdb_episodes = await _fetch_show_episodes(
             show.tmdb_id, show.tvdb_id, show_data, tmdb_api_key, tvdb_api_key, cache_ttl
         )
