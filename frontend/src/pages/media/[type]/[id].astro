@@ -13,7 +13,7 @@ import ManualScrobble from "../../../components/ManualScrobble.astro";
 import TrailerButton from "../../../components/TrailerButton.astro";
 import { api, tmdbImageUrl, type MediaItem } from "../../../lib/api";
 import { ratingPosterUrl } from "../../../lib/posters";
-import { escapeHtml, formatDate, formatRating } from "../../../lib/format";
+import { escapeHtml, formatAirDate, formatRating } from "../../../lib/format";
 import { languageName, movieStatusLabel } from "../../../lib/labels";
 import { m } from "../../../paraglide/messages.js";
 export const prerender = false;
@@ -55,7 +55,7 @@ const showRefreshBtn = !!user && !!item && (item.type === "movie" || (isEpisode 
 
 const today = new Date();
 function fmtDate(iso: string): string {
-  return formatDate(iso, { month: "short", day: "numeric", year: "numeric" });
+  return formatAirDate(iso, { month: "short", day: "numeric", year: "numeric" });
 }
 function isPast(iso: string | null | undefined): boolean {
   return !!iso && new Date(iso) <= today;

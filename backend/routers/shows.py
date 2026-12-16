@@ -28,6 +28,7 @@ from routers.media import format_media, get_user_tmdb_key, check_tmdb_key, enric
 from dependencies import get_current_user, get_current_user_or_api_key, get_optional_user_or_api_key, ANON_USER_ID
 from core import tmdb
 from core import tvdb as tvdb_client
+from core.air_times import lookup_air_times, show_key_for_show
 from core.episode_order import (
     ensure_episode_order_mapping,
     refresh_episode_orders_for_show,
@@ -2227,6 +2228,14 @@ async def get_show_season(
                     )
                     season_in_lists = [r[0] for r in season_lists_q.all()]
 
+            air_show_key = show_key_for_show(show) or ("tmdb", series_tmdb_id)
+            air_times = await lookup_air_times(db, air_show_key[0], air_show_key[1])
+            for ep_item in episodes:
+                canon_s = ep_item.get("canonical_season_number", season_number)
+                canon_e = ep_item.get("canonical_episode_number", ep_item.get("episode_number"))
+                if isinstance(canon_s, int) and isinstance(canon_e, int):
+                    ep_item["air_datetime"] = air_times.get((canon_s, canon_e))
+
             return {
                 "id": tmdb_data.get("id"),
                 "tmdb_id": series_tmdb_id,
@@ -2477,6 +2486,10 @@ async def get_episode_detail(
             db, effective_user_id, tmdb_id=ep_tmdb_id, media_type="episode"
         )).watch_time_minutes
 
+        air_show_key = show_key_for_show(show) or ("tmdb", series_tmdb_id)
+        air_times = await lookup_air_times(db, air_show_key[0], air_show_key[1], season_number=season_number)
+        air_datetime = air_times.get((season_number, episode_number))
+
         return {
             "id": local_ep.id if local_ep else None,
             "tmdb_id": ep_tmdb_id,
@@ -2497,6 +2510,7 @@ async def get_episode_detail(
             "overview": ep_data.get("overview"),
             "still_path": tmdb.poster_url(ep_data.get("still_path"), size="w780"),
             "air_date": ep_data.get("air_date"),
+            "air_datetime": air_datetime,
             "runtime": ep_data.get("runtime"),
             "tmdb_rating": ep_data.get("vote_average"),
             "cast": cast,
@@ -3463,6 +3477,25 @@ async def get_tvdb_season(
     season_watch_pct = min(100, int((len(watched_ep_ids) / total_eps) * 100)) if total_eps else 0
     season_watch_started = len(watched_ep_ids) > 0
 
+    tvdb_air_times = await lookup_air_times(db, "tvdb", tvdb_id)
+    tmdb_air_key = show_key_for_show(show) if show is not None else None
+    tmdb_air_times = (
+        await lookup_air_times(db, tmdb_air_key[0], tmdb_air_key[1])
+        if tmdb_air_key is not None and tmdb_air_key != ("tvdb", tvdb_id)
+        else {}
+    )
+    for ep_item in enriched_eps:
+        stamp = None
+        if tmdb_air_times:
+            ts = ep_item.get("tmdb_season_number")
+            te = ep_item.get("tmdb_episode_number")
+            if isinstance(ts, int) and isinstance(te, int):
+                stamp = tmdb_air_times.get((ts, te))
+        if stamp is None:
+            stamp = tvdb_air_times.get((ep_item.get("season_number"), ep_item.get("episode_number")))
+        if stamp is not None:
+            ep_item["air_datetime"] = stamp
+
     return {
         "tvdb_id": tvdb_id,
         "season_number": season_number,
@@ -3755,8 +3788,19 @@ async def get_tvdb_episode(
         )
         in_lists = [r[0] for r in user_list_rows.all()]
 
+    air_key = show_key_for_show(show) if show is not None else None
+    if air_key is None:
+        air_key = ("tvdb", tvdb_id)
+    tvdb_air_times = await lookup_air_times(db, "tvdb", tvdb_id)
+    air_datetime = tvdb_air_times.get((season_number, episode_number))
+    if air_key[0] != "tvdb":
+        tmdb_air_times = await lookup_air_times(db, air_key[0], air_key[1])
+        if isinstance(canonical_season, int) and isinstance(canonical_episode, int):
+            air_datetime = tmdb_air_times.get((canonical_season, canonical_episode)) or air_datetime
+
     return {
         **ep_data,
+        "air_datetime": air_datetime,
         "id": local_ep_id,
         "tmdb_id": resolved_tmdb_id,
         "tvdb_id": (local_ep.tvdb_id if local_ep and local_ep.tvdb_id else ep_data.get("tvdb_id")),

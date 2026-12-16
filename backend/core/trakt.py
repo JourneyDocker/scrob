@@ -885,29 +885,70 @@ async def scrobble_episode(
 _COMMENT_SORTS = {"newest", "oldest", "likes", "replies", "highest", "lowest", "plays"}
 
 
-async def resolve_trakt_id(client_id: str, id_type: str, id_value, media_type: str) -> Optional[str]:
+async def resolve_trakt_id(
+    client_id: str,
+    id_type: str,
+    id_value,
+    media_type: str,
+    *,
+    client: Optional[httpx.AsyncClient] = None,
+) -> Optional[str]:
     """Resolve an external id (tmdb or tvdb) to a Trakt slug for media_type
     ('movie' or 'show'). Returns None if Trakt has no match.
 
-    The comments endpoints below take a Trakt-slug, Trakt-id, or IMDB-id in
-    their :id path segment - never a raw TMDB/TVDB id - so this is required
-    before any comments call for an item Scrob only knows by tmdb_id/tvdb_id.
+    The comments and episode endpoints below take a Trakt-slug, Trakt-id, or
+    IMDB-id in their :id path segment - never a raw TMDB/TVDB id - so this is
+    required before those calls for an item Scrob only knows by tmdb_id/tvdb_id.
     """
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-        resp = await client.get(
+    async def _run(http_client: httpx.AsyncClient) -> Optional[str]:
+        resp = await http_client.get(
             f"{TRAKT_BASE}/search/{id_type}/{id_value}",
             params={"type": media_type},
             headers=_headers(client_id),
         )
         resp.raise_for_status()
         results = resp.json()
-    for result in results:
-        item = result.get(media_type)
-        if item:
-            slug = item.get("ids", {}).get("slug")
-            if slug:
-                return slug
-    return None
+        for result in results:
+            item = result.get(media_type)
+            if item:
+                slug = item.get("ids", {}).get("slug")
+                if slug:
+                    return slug
+        return None
+
+    if client is not None:
+        return await _run(client)
+    async with httpx.AsyncClient(timeout=TIMEOUT) as http_client:
+        return await _run(http_client)
+
+
+async def get_season_episodes(
+    client_id: str,
+    access_token: Optional[str],
+    show_id: str,
+    season_number: int,
+    *,
+    client: Optional[httpx.AsyncClient] = None,
+) -> list[dict]:
+    """Fetch a season's episodes for a Trakt show slug/id.
+
+    Each episode carries `first_aired` as an ISO UTC timestamp (or null when
+    unaired), plus season/number/ids - used to resolve real viewer-local air
+    dates without guessing from date-only provider values.
+    """
+    async def _run(http_client: httpx.AsyncClient) -> list[dict]:
+        resp = await http_client.get(
+            f"{TRAKT_BASE}/shows/{show_id}/seasons/{season_number}",
+            headers=_headers(client_id, access_token),
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return data if isinstance(data, list) else []
+
+    if client is not None:
+        return await _run(client)
+    async with httpx.AsyncClient(timeout=TIMEOUT) as http_client:
+        return await _run(http_client)
 
 
 async def _get_comments(client_id: str, path: str, sort: str, page: int, limit: int) -> list[dict]:

@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from core import air_times as air_times_service
 from core.config import settings
 from core.episode_order import get_order_keys_for_series, get_positions_for_series
 from db import get_db
@@ -44,7 +45,7 @@ CALENDAR_TTL = timedelta(hours=24)
 # How long a calendar computed with failed provider calls is trusted.
 INCOMPLETE_RETRY = timedelta(minutes=5)
 INCOMPLETE_MIN_RATIO = 0.05
-CALENDAR_SCHEMA = 9
+CALENDAR_SCHEMA = 10
 # The cached payload always covers the longest horizon a user can pick (#467);
 # GET /calendar trims it down to the requested number of days.
 CALENDAR_WINDOW_DAYS = 90
@@ -86,22 +87,25 @@ def _today_in_timezone(tz_name: str | None = None) -> date:
     return datetime.now(_zone_or_default(tz_name)).date()
 
 
-def _air_date_in_timezone(air_date: str | None, tz_name: str | None = None) -> str | None:
-    """Return the viewer-local calendar day for a provider date-only air date.
+def _entry_calendar_day(entry: dict, tz_name: str | None = None) -> str:
+    """The viewer-local day for a calendar entry.
 
-    TMDB/TheTVDB air dates are date-only strings. Episode pages render them as
-    UTC-midnight instants in the viewer's timezone, so a date can land one day
-    earlier for viewers west of UTC. Calendar buckets and Airing Today use this
-    same conversion so every surface agrees on which day an episode airs.
+    Entries with a real `air_datetime` UTC timestamp are converted to the
+    viewer's timezone. Date-only entries stay on the raw `air_date` they name.
     """
-    if not air_date:
-        return air_date
-    try:
-        day = date.fromisoformat(air_date)
-    except ValueError:
-        return air_date
-    instant = datetime(day.year, day.month, day.day, tzinfo=dt_timezone.utc)
-    return instant.astimezone(_zone_or_default(tz_name)).date().isoformat()
+    air_datetime = entry.get("air_datetime")
+    if isinstance(air_datetime, str) and air_datetime:
+        text = air_datetime.strip()
+        if text.endswith(("Z", "z")):
+            text = text[:-1] + "+00:00"
+        try:
+            instant = datetime.fromisoformat(text)
+            if instant.tzinfo is None:
+                instant = instant.replace(tzinfo=dt_timezone.utc)
+            return instant.astimezone(_zone_or_default(tz_name)).date().isoformat()
+        except (ValueError, TypeError):
+            pass
+    return str(entry.get("air_date") or "")
 
 
 def _server_today() -> date:
@@ -438,6 +442,23 @@ async def compute_calendar(db: AsyncSession, user_id: int) -> dict:
     fetched = await asyncio.gather(*(_fetch(s) for s in candidates))
     entries = [e for group in fetched for e in group]
 
+    show_meta: dict[tuple[str, int], dict] = {}
+    for show in candidates:
+        key = air_times_service.show_key_for_show(show)
+        if key is None:
+            continue
+        first_air = getattr(show, "first_air_date", None)
+        show_meta[key] = {
+            "title": getattr(show, "original_title", None) or getattr(show, "title", "") or "",
+            "year": str(first_air)[:4] if first_air else None,
+            "tvdb_id": getattr(show, "tvdb_id", None),
+            "tmdb_id": getattr(show, "tmdb_id", None),
+        }
+    try:
+        await air_times_service.attach_calendar_air_times(db, user_id, entries, show_meta)
+    except Exception as exc:
+        print(f"Calendar air time enrichment failed: {exc}")
+
     # collected/watched are deliberately NOT resolved here - this payload
     # (specifically the TMDB-derived schedule) is what gets cached, and
     # those two flags change far more often than the schedule does. They're
@@ -575,9 +596,9 @@ def _trim_window(result: dict, days: int, tz_name: str | None = None) -> dict:
     """The cached payload spans CALENDAR_WINDOW_DAYS ahead; hand back only the
     first `days` of it (today counts as day one).
 
-    With a viewer timezone, "today" and each date-only air date are evaluated
-    in that timezone so the returned window matches what episode pages show
-    the viewer.
+    With a viewer timezone, "today" is the viewer's calendar day. Air dates
+    stay date-only values and are compared as written; they are never shifted
+    through a timezone conversion.
     """
     calendar = result.get("calendar") or {}
     entries = calendar.get("entries")
@@ -587,8 +608,7 @@ def _trim_window(result: dict, days: int, tz_name: str | None = None) -> dict:
         if entries:
             last = (today + timedelta(days=days - 1)).isoformat()
             trimmed["entries"] = [
-                e for e in entries
-                if (_air_date_in_timezone(e.get("air_date"), tz_name) or "") <= last
+                e for e in entries if _entry_calendar_day(e, tz_name) <= last
             ]
         return {**result, "calendar": trimmed}
     if not entries or days >= CALENDAR_WINDOW_DAYS:

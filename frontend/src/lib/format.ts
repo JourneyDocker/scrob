@@ -63,6 +63,31 @@ export function formatDate(date: DateInput, options?: Intl.DateTimeFormatOptions
   return toDate(date).toLocaleDateString(formatLocale(), options);
 }
 
+/** Format a date-only value (for example a TMDB/TheTVDB air date) as the
+ *  calendar date it names. Parsing "YYYY-MM-DD" as UTC midnight and formatting
+ *  it in the runtime or viewer zone rolls it back a day west of UTC; pinning
+ *  the zone to UTC keeps the date intact. */
+export function formatAirDate(date: string, options?: Intl.DateTimeFormatOptions): string {
+  return formatDate(date, { ...options, timeZone: "UTC" });
+}
+
+/** Format an episode's air date as the viewer's local date when a real UTC
+ *  timestamp is known, otherwise fall back to the provider's date-only value. */
+export function formatAirWhen(
+  airDate: string | null | undefined,
+  airDatetime: string | null | undefined,
+  timeZone: string | undefined,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  if (airDatetime) {
+    const instant = new Date(airDatetime);
+    if (!Number.isNaN(instant.getTime())) {
+      return formatDate(instant, { ...options, timeZone });
+    }
+  }
+  return airDate ? formatAirDate(airDate, options) : "";
+}
+
 export function formatTime(date: DateInput, options?: Intl.DateTimeFormatOptions): string {
   return toDate(date).toLocaleTimeString(formatLocale(), options);
 }

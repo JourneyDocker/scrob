@@ -3,9 +3,9 @@ import Base from "../layouts/Base.astro";
 import FilterPanel from "../components/FilterPanel.astro";
 import { api, tmdbImageUrl, type CalendarEntry } from "../lib/api";
 import { ratingPosterUrl } from "../lib/posters";
-import { formatDate } from "../lib/format";
+import { formatDate, formatTime } from "../lib/format";
 import { getViewerTimeZone } from "../lib/viewerTimeZone";
-import { airDateInTimeZone, todayIsoInTimeZone } from "../lib/airDates";
+import { airEntryDay, todayIsoInTimeZone } from "../lib/airDates";
 import { m } from "../paraglide/messages.js";
 export const prerender = false;
 
@@ -55,9 +55,9 @@ const entries = (calendarData?.calendar?.entries ?? []).filter((e) =>
   (source === "watchlist" ? e.from_watchlist : source === "tracked" ? !e.from_watchlist : true)
 );
 const hasFilters = !!(arr.length || collection || watch || source);
-// Dates are bucketed on the viewer's calendar day: date-only air dates are
-// rendered in the viewer's timezone (see airDates.ts) so the calendar agrees
-// with episode pages and the home Airing Today shelf.
+// "Today" and "Tomorrow" are relative to the viewer's calendar day. Entries
+// with a real UTC air_datetime are grouped by the viewer-local day that
+// timestamp falls on; date-only entries stay on the date they name.
 const todayIso = todayIsoInTimeZone(viewerTz);
 
 function dayLabel(iso: string, today: string): string {
@@ -81,7 +81,7 @@ function entryHref(e: CalendarEntry): string {
 // into it reproduces the same day-by-day ordering without re-sorting.
 const byDay: Record<string, CalendarEntry[]> = {};
 for (const e of entries) {
-  (byDay[airDateInTimeZone(e.air_date, viewerTz)] ??= []).push(e);
+  (byDay[airEntryDay(e.air_date, e.air_datetime, viewerTz)] ??= []).push(e);
 }
 const days = Object.keys(byDay);
 ---
@@ -144,6 +144,9 @@ const days = Object.keys(byDay);
               const sxe = e.season_number != null && e.episode_number != null
                 ? `S${String(e.season_number).padStart(2, '0')}E${String(e.episode_number).padStart(2, '0')}`
                 : '';
+              const airTime = e.air_datetime
+                ? formatTime(e.air_datetime, { hour: "numeric", minute: "2-digit", timeZone: viewerTz })
+                : null;
               const poster = ratingPosterUrl(
                 tmdbImageUrl(e.poster_path, "w185"),
                 { type: "series", tmdb_id: e.show_tmdb_id ?? null, tvdb_id: e.show_tvdb_id ?? null },
@@ -165,7 +168,7 @@ const days = Object.keys(byDay);
                       {e.watched && <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-green-500/20 text-green-400">{m.calendar_badge_watched()}</span>}
                       {e.from_watchlist && <span class="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-400 shrink-0">{m.calendar_badge_watchlist()}</span>}
                     </div>
-                    <div class="text-sm text-zinc-500 truncate">{sxe && <span class="font-bold text-blue-400">{sxe}</span>} {sxe && '· '}{e.episode_name || m.common_tba()}</div>
+                    <div class="text-sm text-zinc-500 truncate">{sxe && <span class="font-bold text-blue-400">{sxe}</span>} {sxe && '· '}{e.episode_name || m.common_tba()}{airTime && <span class="text-zinc-600"> · {airTime}</span>}</div>
                   </div>
                 </a>
               );

@@ -10,7 +10,7 @@ os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@localhost/
 
 from routers import calendar as calendar_router
 from routers import media as media_router
-from routers.calendar import _air_date_in_timezone, _requested_timezone, _trim_window
+from routers.calendar import _entry_calendar_day, _requested_timezone, _trim_window
 
 
 class _NoCacheDb:
@@ -21,22 +21,21 @@ class _NoCacheDb:
         return result
 
 
-class AirDateTimezoneTests(unittest.TestCase):
-    def test_date_only_air_dates_follow_the_viewers_local_day(self):
-        self.assertEqual(_air_date_in_timezone("2026-12-16", "America/Chicago"), "2026-12-15")
-        self.assertEqual(_air_date_in_timezone("2026-12-15", "America/Chicago"), "2026-12-14")
-        self.assertEqual(_air_date_in_timezone("2026-12-16", "UTC"), "2026-12-16")
-        self.assertEqual(_air_date_in_timezone("2026-12-16", "Asia/Tokyo"), "2026-12-16")
-        self.assertIsNone(_air_date_in_timezone(None, "UTC"))
-        self.assertEqual(_air_date_in_timezone("not-a-date", "UTC"), "not-a-date")
-
+class CalendarTimezoneTests(unittest.TestCase):
     def test_requested_timezone_rejects_unknown_or_path_like_names(self):
         self.assertEqual(_requested_timezone("America/Chicago"), "America/Chicago")
         self.assertIsNone(_requested_timezone(""))
         self.assertIsNone(_requested_timezone("Not/AZone"))
         self.assertIsNone(_requested_timezone("../../etc/passwd"))
 
-    def test_trim_window_uses_the_viewer_day_for_date_only_air_dates(self):
+    def test_entry_day_uses_real_timestamp_but_keeps_date_only_values(self):
+        timed = {"air_date": "2026-12-16", "air_datetime": "2026-12-15T15:30:00Z"}
+        date_only = {"air_date": "2026-12-16"}
+        self.assertEqual(_entry_calendar_day(timed, "America/Chicago"), "2026-12-15")
+        self.assertEqual(_entry_calendar_day(timed, "Asia/Tokyo"), "2026-12-16")
+        self.assertEqual(_entry_calendar_day(date_only, "America/Chicago"), "2026-12-16")
+
+    def test_trim_window_uses_the_viewer_today_without_shifting_air_dates(self):
         payload = {
             "calendar": {
                 "today": "2026-12-16",
@@ -51,11 +50,10 @@ class AirDateTimezoneTests(unittest.TestCase):
         with patch.object(calendar_router, "_today_in_timezone", return_value=date(2026, 12, 15)):
             got = _trim_window(payload, 1, "America/Chicago")
         self.assertEqual(got["calendar"]["today"], "2026-12-15")
-        # Raw 2026-12-16 is local 2026-12-15 (today), so it belongs in the
-        # window; raw 2026-12-17 is local tomorrow and is trimmed out.
+        # Air dates stay on the date they name; only the viewer's "today" moves.
         self.assertEqual(
             [e["air_date"] for e in got["calendar"]["entries"]],
-            ["2026-12-14", "2026-12-15", "2026-12-16"],
+            ["2026-12-14", "2026-12-15"],
         )
         self.assertEqual(payload["calendar"]["today"], "2026-12-16")
 
@@ -75,8 +73,11 @@ class AiringTodayTimezoneTests(unittest.TestCase):
         async def fake_load(db, user_id, force):
             return {"calendar": {"entries": self._entries()}}
 
+        def fake_today(tz_name=None):
+            return date(2026, 12, 15) if tz_name == "America/Chicago" else date(2026, 12, 16)
+
         with patch.object(calendar_router, "_load_or_compute", AsyncMock(side_effect=fake_load)), \
-             patch.object(calendar_router, "_today_in_timezone", return_value=date(2026, 12, 15)), \
+             patch.object(calendar_router, "_today_in_timezone", side_effect=fake_today), \
              patch.object(media_router, "enrich_with_state", AsyncMock()):
             return asyncio.run(media_router.airing_today_collected(
                 timezone=timezone,
@@ -84,13 +85,11 @@ class AiringTodayTimezoneTests(unittest.TestCase):
                 current_user=SimpleNamespace(id=1),
             ))
 
-    def test_viewer_timezone_selects_the_same_local_day_as_the_calendar(self):
-        result = self._call("America/Chicago")
-        self.assertEqual([r["title"] for r in result["results"]], ["Mage", "Witch"])
-
-    def test_default_utc_keeps_the_provider_day(self):
-        result = self._call("UTC")
-        self.assertEqual([r["title"] for r in result["results"]], ["Nia"])
+    def test_viewer_timezone_chooses_today_but_keeps_air_dates_unshifted(self):
+        chicago = self._call("America/Chicago")
+        self.assertEqual([r["title"] for r in chicago["results"]], ["Nia"])
+        utc = self._call("UTC")
+        self.assertEqual([r["title"] for r in utc["results"]], ["Mage", "Witch"])
 
 
 if __name__ == "__main__":

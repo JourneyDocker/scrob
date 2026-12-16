@@ -141,6 +141,7 @@ export interface EpisodeItem {
   title: string;
   overview: string | null;
   air_date: string | null;
+  air_datetime?: string | null;
   poster_path: string | null;
   tmdb_rating: number;
   runtime: number | null;
@@ -193,6 +194,7 @@ export interface EpisodeDetail {
   overview: string | null;
   still_path: string | null;
   air_date: string | null;
+  air_datetime?: string | null;
   episode_number: number;
   season_number: number;
   episode_order?: string;
@@ -948,6 +950,7 @@ export interface TvdbEpisode {
   name: string | null;
   overview: string | null;
   air_date: string | null;
+  air_datetime?: string | null;
   runtime: number | null;
   image_url: string | null;
   id: number | null;
@@ -969,6 +972,7 @@ export interface TvdbEpisodeDetail {
   name: string | null;
   overview: string | null;
   air_date: string | null;
+  air_datetime?: string | null;
   runtime: number | null;
   image_url: string | null;
   id: number | null;
@@ -1300,6 +1304,9 @@ export interface TraktCommentsResponse {
 
 export interface CalendarEntry {
   air_date: string;
+  // Real UTC air timestamp from Trakt/TVMaze when known; converted to the
+  // viewer's local day on display. Date-only air_date remains the fallback.
+  air_datetime?: string | null;
   show_tmdb_id?: number | null;
   show_tvdb_id?: number | null;
   show_title: string;

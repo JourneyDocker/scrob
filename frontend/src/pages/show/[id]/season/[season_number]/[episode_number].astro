@@ -1,7 +1,7 @@
 ---
 import { getViewerTimeZone } from "../../../../../lib/viewerTimeZone";
 import Base from "../../../../../layouts/Base.astro";
-import { formatDate, formatRating } from "../../../../../lib/format";
+import { formatAirWhen, formatRating } from "../../../../../lib/format";
 import { m } from "../../../../../paraglide/messages.js";
 import WatchThroughButton from "../../../../../components/WatchThroughButton.astro";
 import ActionBar from "../../../../../components/ActionBar.astro";
@@ -161,9 +161,9 @@ const viewerTz = getViewerTimeZone(Astro.cookies);
             </div>
 
             <div class="flex flex-wrap items-center gap-4 text-zinc-300 text-sm mb-8 bg-zinc-900/40 p-3 rounded-xl border border-zinc-800/50 backdrop-blur-sm inline-flex">
-              {episode.air_date && (
+              {(episode.air_date || episode.air_datetime) && (
                 <span class="font-bold">
-                  {formatDate(episode.air_date, { year: 'numeric', month: 'long', day: 'numeric', timeZone: viewerTz })}
+                  {formatAirWhen(episode.air_date, episode.air_datetime, viewerTz, { year: 'numeric', month: 'long', day: 'numeric' })}
                 </span>
               )}
               {rating && (

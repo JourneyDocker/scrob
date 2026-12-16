@@ -608,8 +608,8 @@ const discoverBackdropUrl = discoverPick?.backdrop_path
           loadSection('/api/proxy/media/trending/shows', 'grid-trending-shows', mediaCardHtml, 12);
         }
         if (hasUser) {
-          // Send the visitor's real timezone so Airing Today buckets and
-          // date-only air dates match episode pages and the calendar.
+          // Send the visitor's real timezone so Airing Today's "today" is
+          // the viewer's calendar day; date-only air dates stay unshifted.
           const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
           const airingUrl = '/api/proxy/media/airing-today/collected'
             + (userTimezone ? `?timezone=${encodeURIComponent(userTimezone)}` : '');

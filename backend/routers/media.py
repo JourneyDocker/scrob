@@ -1852,9 +1852,10 @@ async def airing_today_collected(
     calendar's cache also guarantees this widget can't drift from the
     calendar's own Today row (#288).
 
-    `timezone` is the viewer's IANA zone, sent by the homepage widget. Today
-    and the date-only air dates are both resolved in it, so this shelf buckets
-    episodes on the same local day as the calendar and episode pages.
+    `timezone` is the viewer's IANA zone, sent by the homepage widget. It
+    selects the viewer's "today"; entries with real UTC `air_datetime`
+    timestamps are bucketed by their converted local date, while date-only
+    entries compare their raw `air_date`.
     """
     if current_user is None:
         await require_anon_nav_allowed(db)
@@ -1864,8 +1865,8 @@ async def airing_today_collected(
     # provider it belongs to (TMDB or TheTVDB) and returns no entries when the
     # matching key is missing.
     from routers.calendar import (
-        _air_date_in_timezone,
         _background_compute,
+        _entry_calendar_day,
         _is_cache_fresh,
         _is_cache_usable,
         _load_or_compute,
@@ -1895,8 +1896,8 @@ async def airing_today_collected(
         calendar = (await _load_or_compute(db, effective_user_id, force=False))["calendar"]
     # The real current date, not calendar["today"] - that field is stamped at
     # cache-compute time, and the payload served here can be up to ~48h stale.
-    # Resolve it and each date-only air date in the viewer's timezone when one
-    # was supplied (server TZ otherwise).
+    # Resolve the viewer's "today" in the supplied timezone (server TZ
+    # otherwise); timestamps convert to local days, date-only values stay raw.
     tz_name = _requested_timezone(timezone)
     today = _today_in_timezone(tz_name).isoformat()
 
@@ -1914,9 +1915,10 @@ async def airing_today_collected(
             "poster_path": e.get("poster_path"),
             "backdrop_path": e.get("poster_path"),
             "release_date": e.get("air_date"),
+            "air_datetime": e.get("air_datetime"),
         }
         for e in calendar.get("entries", [])
-        if _air_date_in_timezone(e.get("air_date"), tz_name) == today
+        if _entry_calendar_day(e, tz_name) == today
     ]
     await enrich_with_state(db, effective_user_id, results)
     return {"results": results}
